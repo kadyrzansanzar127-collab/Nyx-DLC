@@ -54,7 +54,7 @@ jobs:
             "schemaVersion": 1,
             "id": "client",
             "version": "1.0.0",
-            "name": "Client",
+            "name": "Nyx DLC",
             "environment": "client",
             "entrypoints": { "client": ["com.example.client.Client"] },
             "depends": {
@@ -162,19 +162,30 @@ jobs:
               private int left, top;
 
               public Menu() {
-                  super(Text.literal("Client"));
+                  super(Text.literal("Nyx DLC"));
               }
 
               static void round(DrawContext c, int x, int y, int w, int h, int r, int color) {
-                  for (int i = 0; i < h; i++) {
-                      int edge = Math.min(i, h - 1 - i);
-                      int cut = 0;
-                      if (edge < r) {
-                          double d = r - edge - 0.5;
-                          cut = (int) Math.round(r - Math.sqrt(r * r - d * d));
+                  float s = c.getMatrices().m00() * net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaleFactor();
+                  c.getMatrices().pushMatrix();
+                  c.getMatrices().scale(1f / s, 1f / s);
+                  int px = Math.round(x * s), py = Math.round(y * s);
+                  int pw = Math.round(w * s), ph = Math.round(h * s);
+                  float pr = Math.min(r * s, Math.min(pw, ph) / 2f);
+                  int rows = (int) Math.ceil(pr);
+                  c.fill(px, py + rows, px + pw, py + ph - rows, color);
+                  for (int i = 0; i < rows; i++) {
+                      double d = pr - i - 0.5;
+                      float cut = (float) (pr - Math.sqrt(Math.max(0, pr * pr - d * d)));
+                      int whole = (int) cut;
+                      int soft = (color & 0x00FFFFFF) | (Math.round((color >>> 24) * (1 - (cut - whole))) << 24);
+                      for (int row : new int[] { py + i, py + ph - 1 - i }) {
+                          c.fill(px + whole + 1, row, px + pw - whole - 1, row + 1, color);
+                          c.fill(px + whole, row, px + whole + 1, row + 1, soft);
+                          c.fill(px + pw - whole - 1, row, px + pw - whole, row + 1, soft);
                       }
-                      c.fill(x + cut, y + i, x + w - cut, y + i + 1, color);
                   }
+                  c.getMatrices().popMatrix();
               }
 
               private void text(DrawContext c, String s, int x, int y, int color) {
@@ -204,7 +215,7 @@ jobs:
                   c.getMatrices().scale(scale, scale);
 
                   round(c, 0, 0, W, H, 12, 0xD0262A36);
-                  text(c, "CLIENT", 12, 10, 0xFFFFFFFF);
+                  text(c, "NYX DLC", 12, 10, 0xFFFFFFFF);
                   text(c, "1.21.11", 12, 22, 0xFF9096A8);
                   text(c, "X", W - 18, 12, 0xFFFFFFFF);
                   c.fill(0, 36, W, 37, 0x30FFFFFF);
