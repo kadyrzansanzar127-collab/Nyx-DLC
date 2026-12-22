@@ -74,7 +74,9 @@ jobs:
           import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
           import net.minecraft.client.MinecraftClient;
           import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.network.ClientPlayerEntity;
           import net.minecraft.client.util.InputUtil;
+          import net.minecraft.entity.Entity;
           import net.minecraft.entity.LivingEntity;
           import net.minecraft.entity.decoration.ArmorStandEntity;
           import net.minecraft.entity.effect.StatusEffectInstance;
@@ -87,14 +89,22 @@ jobs:
 
           public class Client implements ClientModInitializer {
               public static boolean triggerBot, playersOnly = true, fullbright, targetHud;
+              public static boolean killAura, auraPlayers = true, auraCrits;
+              public static int auraDelay = 500;
               private boolean keyWasDown, addedVision;
               private LivingEntity target;
-              private long seen;
+              private long seen, lastHit;
 
               @Override
               public void onInitializeClient() {
                   ClientTickEvents.END_CLIENT_TICK.register(this::tick);
                   HudElementRegistry.addLast(Identifier.of("client", "target_hud"), (ctx, counter) -> drawTarget(ctx));
+              }
+
+              private static boolean canCrit(ClientPlayerEntity p) {
+                  return !p.isOnGround() && p.getVelocity().y < 0 && !p.isClimbing()
+                          && !p.isTouchingWater() && !p.hasVehicle()
+                          && !p.hasStatusEffect(StatusEffects.BLINDNESS);
               }
 
               private void tick(MinecraftClient mc) {
@@ -127,6 +137,30 @@ jobs:
                           mc.player.swingHand(Hand.MAIN_HAND);
                       }
                   }
+
+                  if (killAura && mc.currentScreen == null && !mc.player.isUsingItem()) {
+                      long now = System.currentTimeMillis();
+                      if (now - lastHit >= auraDelay && (!auraCrits || canCrit(mc.player))) {
+                          LivingEntity best = null;
+                          double bestDist = 3.0;
+                          for (Entity en : mc.world.getEntities()) {
+                              if (en == mc.player || !(en instanceof LivingEntity le) || le instanceof ArmorStandEntity
+                                      || !le.isAlive() || (auraPlayers && !(le instanceof PlayerEntity))) continue;
+                              double d = mc.player.distanceTo(le);
+                              if (d <= bestDist) {
+                                  bestDist = d;
+                                  best = le;
+                              }
+                          }
+                          if (best != null) {
+                              mc.interactionManager.attackEntity(mc.player, best);
+                              mc.player.swingHand(Hand.MAIN_HAND);
+                              target = best;
+                              seen = now;
+                              lastHit = now;
+                          }
+                      }
+                  }
               }
 
               private void drawTarget(DrawContext ctx) {
@@ -136,11 +170,12 @@ jobs:
                   int x = ctx.getScaledWindowWidth() / 2 + 12;
                   int y = ctx.getScaledWindowHeight() / 2 + 12;
                   float part = Math.max(0f, Math.min(1f, target.getHealth() / target.getMaxHealth()));
-                  Menu.round(ctx, x, y, 120, 36, 6, 0xC0151822);
+                  Menu.round(ctx, x, y, 120, 36, 8, 0x50080A14);
+                  Menu.glass(ctx, x, y, 120, 36, 8, 0x22FFFFFF);
                   ctx.drawText(mc.textRenderer, mc.textRenderer.trimToWidth(target.getName().getString(), 108), x + 6, y + 6, 0xFFFFFFFF, false);
-                  ctx.drawText(mc.textRenderer, String.format("%.1f HP", target.getHealth()), x + 6, y + 17, 0xFFAAB0C0, false);
-                  Menu.round(ctx, x + 6, y + 28, 108, 4, 2, 0xFF333848);
-                  if (part > 0) Menu.round(ctx, x + 6, y + 28, Math.max(4, (int) (108 * part)), 4, 2, 0xFF6C8CFF);
+                  ctx.drawText(mc.textRenderer, String.format("%.1f HP", target.getHealth()), x + 6, y + 17, 0xFFD0D6E4, false);
+                  Menu.round(ctx, x + 6, y + 28, 108, 4, 2, 0x40FFFFFF);
+                  if (part > 0) Menu.round(ctx, x + 6, y + 28, Math.max(4, (int) (108 * part)), 4, 2, 0xFFBFD4FF);
               }
           }
           END
@@ -156,8 +191,7 @@ jobs:
 
           public class Menu extends Screen {
               private static final int W = 400, H = 230;
-              private static int tab = 0;
-              private static boolean expanded = false;
+              private static int tab = 0, sel = -1;
               private float scale = 1;
               private int left, top;
 
@@ -188,21 +222,41 @@ jobs:
                   c.getMatrices().popMatrix();
               }
 
+              static void glass(DrawContext c, int x, int y, int w, int h, int r, int tint) {
+                  round(c, x, y, w, h, r, tint);
+                  c.fillGradient(x + r, y + 1, x + w - r, y + h / 2, 0x40FFFFFF, 0x00FFFFFF);
+                  c.fill(x + r, y, x + w - r, y + 1, 0x90FFFFFF);
+                  c.fill(x + r, y + h - 1, x + w - r, y + h, 0x30FFFFFF);
+              }
+
               private void text(DrawContext c, String s, int x, int y, int color) {
                   c.drawText(textRenderer, s, x, y, color, false);
               }
 
-              private void card(DrawContext c, int x, String name, String info, boolean on, boolean arrow) {
-                  round(c, x, 52, 138, 36, 7, 0x40FFFFFF);
+              private void toggle(DrawContext c, int x, int y, boolean on) {
+                  glass(c, x, y, 24, 13, 6, on ? 0x90A8C8FF : 0x28FFFFFF);
+                  round(c, x + (on ? 13 : 2), y + 2, 9, 9, 4, 0xFFFFFFFF);
+              }
+
+              private void card(DrawContext c, int x, String name, String info, boolean on, boolean selected) {
+                  glass(c, x, 52, 138, 36, 8, selected ? 0x40FFFFFF : 0x1CFFFFFF);
                   text(c, name, x + 8, 60, 0xFFFFFFFF);
                   c.getMatrices().pushMatrix();
                   c.getMatrices().translate(x + 8, 74);
                   c.getMatrices().scale(0.7f, 0.7f);
-                  text(c, info, 0, 0, 0xFFB8BCC8);
+                  text(c, info, 0, 0, 0xFFD0D6E4);
                   c.getMatrices().popMatrix();
-                  if (arrow) text(c, expanded ? "v" : ">", x + 96, 66, 0xFFFFFFFF);
-                  round(c, x + 108, 63, 24, 13, 6, on ? 0xFF6C8CFF : 0xFF22252F);
-                  round(c, x + (on ? 121 : 110), 65, 9, 9, 4, 0xFFFFFFFF);
+                  toggle(c, x + 108, 63, on);
+              }
+
+              private int rowY(int i) {
+                  return 102 + i * 24;
+              }
+
+              private void switchRow(DrawContext c, int i, String label, boolean on) {
+                  glass(c, 112, rowY(i), 276, 20, 6, 0x16FFFFFF);
+                  text(c, label, 120, rowY(i) + 6, 0xFFFFFFFF);
+                  toggle(c, 356, rowY(i) + 3, on);
               }
 
               @Override
@@ -214,25 +268,36 @@ jobs:
                   c.getMatrices().translate(left, top);
                   c.getMatrices().scale(scale, scale);
 
-                  round(c, 0, 0, W, H, 12, 0xD0262A36);
+                  round(c, 0, 0, W, H, 14, 0x48080A14);
+                  glass(c, 0, 0, W, H, 14, 0x20FFFFFF);
                   text(c, "NYX DLC", 12, 10, 0xFFFFFFFF);
-                  text(c, "1.21.11", 12, 22, 0xFF9096A8);
-                  text(c, "X", W - 18, 12, 0xFFFFFFFF);
-                  c.fill(0, 36, W, 37, 0x30FFFFFF);
-                  c.fill(100, 37, 101, H - 8, 0x30FFFFFF);
-                  text(c, "FEATURES", 10, 44, 0xFF808698);
-                  round(c, 6, 56 + tab * 24, 88, 20, 6, 0x40FFFFFF);
+                  text(c, "1.21.11", 12, 22, 0xFFC0C6D8);
+                  glass(c, W - 28, 6, 20, 20, 10, 0x28FFFFFF);
+                  text(c, "x", W - 21, 12, 0xFFFFFFFF);
+                  c.fill(100, 40, 101, H - 10, 0x30FFFFFF);
+                  text(c, "FEATURES", 10, 44, 0xFFB4BACC);
+                  glass(c, 6, 56 + tab * 24, 88, 20, 8, 0x38FFFFFF);
                   text(c, "Combat", 16, 62, 0xFFFFFFFF);
                   text(c, "Visuals", 16, 86, 0xFFFFFFFF);
                   text(c, tab == 0 ? "Combat" : "Visuals", 108, 41, 0xFFFFFFFF);
 
                   if (tab == 0) {
-                      card(c, 108, "Trigger Bot", "Бьёт цель в прицеле", Client.triggerBot, true);
-                      if (expanded) {
-                          round(c, 108, 92, 138, 22, 6, 0x28FFFFFF);
-                          text(c, "Только игроки", 116, 99, 0xFFFFFFFF);
-                          round(c, 216, 97, 24, 13, 6, Client.playersOnly ? 0xFF6C8CFF : 0xFF22252F);
-                          round(c, Client.playersOnly ? 229 : 218, 99, 9, 9, 4, 0xFFFFFFFF);
+                      card(c, 108, "Trigger Bot", "Бьёт цель в прицеле", Client.triggerBot, sel == 0);
+                      card(c, 254, "Kill Aura", "Бьёт ближайших вокруг", Client.killAura, sel == 1);
+                      if (sel == 0) {
+                          glass(c, 108, 96, 284, 32, 8, 0x14FFFFFF);
+                          switchRow(c, 0, "Только игроки", Client.playersOnly);
+                      } else if (sel == 1) {
+                          glass(c, 108, 96, 284, 84, 8, 0x14FFFFFF);
+                          switchRow(c, 0, "Только игроки", Client.auraPlayers);
+                          switchRow(c, 1, "Только криты", Client.auraCrits);
+                          glass(c, 112, rowY(2), 276, 20, 6, 0x16FFFFFF);
+                          text(c, "Таймер, мс", 120, rowY(2) + 6, 0xFFFFFFFF);
+                          glass(c, 326, rowY(2) + 3, 14, 14, 6, 0x28FFFFFF);
+                          text(c, "-", 331, rowY(2) + 6, 0xFFFFFFFF);
+                          text(c, String.valueOf(Client.auraDelay), 344, rowY(2) + 6, 0xFFFFFFFF);
+                          glass(c, 374, rowY(2) + 3, 14, 14, 6, 0x28FFFFFF);
+                          text(c, "+", 379, rowY(2) + 6, 0xFFFFFFFF);
                       }
                   } else {
                       card(c, 108, "Fullbright", "Видно в темноте", Client.fullbright, false);
@@ -250,17 +315,28 @@ jobs:
                   double x = (click.x() - left) / scale;
                   double y = (click.y() - top) / scale;
                   if (in(x, y, W - 28, 4, 24, 24)) close();
-                  else if (in(x, y, 6, 56, 88, 20)) tab = 0;
-                  else if (in(x, y, 6, 80, 88, 20)) tab = 1;
+                  else if (in(x, y, 6, 56, 88, 20)) { tab = 0; sel = -1; }
+                  else if (in(x, y, 6, 80, 88, 20)) { tab = 1; sel = -1; }
                   else if (tab == 0) {
                       if (in(x, y, 108, 52, 138, 36)) {
                           if (x >= 212) Client.triggerBot = !Client.triggerBot;
-                          else expanded = !expanded;
-                      } else if (expanded && in(x, y, 108, 92, 138, 22)) {
+                          else sel = sel == 0 ? -1 : 0;
+                      } else if (in(x, y, 254, 52, 138, 36)) {
+                          if (x >= 358) Client.killAura = !Client.killAura;
+                          else sel = sel == 1 ? -1 : 1;
+                      } else if (sel == 0 && in(x, y, 112, rowY(0), 276, 20)) {
                           Client.playersOnly = !Client.playersOnly;
+                      } else if (sel == 1) {
+                          if (in(x, y, 112, rowY(0), 276, 20)) Client.auraPlayers = !Client.auraPlayers;
+                          else if (in(x, y, 112, rowY(1), 276, 20)) Client.auraCrits = !Client.auraCrits;
+                          else if (in(x, y, 322, rowY(2), 22, 20)) Client.auraDelay = Math.max(50, Client.auraDelay - 50);
+                          else if (in(x, y, 370, rowY(2), 22, 20)) Client.auraDelay = Math.min(2000, Client.auraDelay + 50);
                       }
-                  } else if (in(x, y, 108, 52, 138, 36)) Client.fullbright = !Client.fullbright;
-                  else if (in(x, y, 254, 52, 138, 36)) Client.targetHud = !Client.targetHud;
+                  } else if (in(x, y, 108, 52, 138, 36)) {
+                      if (x >= 212) Client.fullbright = !Client.fullbright;
+                  } else if (in(x, y, 254, 52, 138, 36)) {
+                      if (x >= 358) Client.targetHud = !Client.targetHud;
+                  }
                   return true;
               }
 
