@@ -267,8 +267,13 @@ jobs:
                   round(c, 0, 0, W, H, 8, 0xF2101114);
                   round(c, 0, 0, 96, H, 8, 0xFF15161A);
                   c.fill(88, 0, 96, H, 0xFF15161A);
-                  text(c, "NYX", 14, 12, 0xFFFFFFFF);
-                  text(c, "DLC", 14, 23, 0xFF6C8CFF);
+                  round(c, 14, 10, 26, 26, 8, 0xFF3F5BD8);
+                  round(c, 14, 10, 26, 13, 8, 0x30FFFFFF);
+                  c.getMatrices().pushMatrix();
+                  c.getMatrices().translate(21, 15);
+                  c.getMatrices().scale(2f, 2f);
+                  text(c, "N", 0, 0, 0xFFFFFFFF);
+                  c.getMatrices().popMatrix();
                   text(c, "FEATURES", 14, 44, 0xFF5E6370);
                   String[] tabs = { "Combat", "Visuals" };
                   for (int i = 0; i < tabs.length; i++) {
