@@ -1,0 +1,3 @@
+{"schemaVersion":1,"id":"nyxdlc","version":"0.1.0","name":"Nyx DLC","environment":"client",
+"entrypoints":{"client":["dev.nyx.NyxClient"]},
+"depends":{"fabricloader":">=0.18.1","minecraft":"1.21.11","fabric-api":"*","java":">=21"}}
